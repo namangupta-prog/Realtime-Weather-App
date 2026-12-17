@@ -1,0 +1,376 @@
+import { useRef, useState } from 'react';
+import {
+  Avatar,
+  Badge,
+  Box,
+  CircularProgress,
+  ClickAwayListener,
+  IconButton,
+  InputBase,
+  List,
+  ListItemButton,
+  ListItemText,
+  Paper,
+  Stack,
+  Tooltip,
+  Typography,
+  useTheme,
+} from '@mui/material';
+import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined';
+import MyLocationRoundedIcon from '@mui/icons-material/MyLocationRounded';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
+import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
+import NotificationsNoneRoundedIcon from '@mui/icons-material/NotificationsNoneRounded';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
+
+export default function TopNavigation({
+  locationLabel,
+  locationSubtitle,
+  isCustomLocation = false,
+  searchQuery,
+  onSearchChange,
+  searchResults = [],
+  isSearching = false,
+  searchError = '',
+  onSelectCity,
+  onUseCurrentLocation,
+  onRefresh,
+  isRefreshing = false,
+  themeMode = 'light',
+  onToggleTheme,
+}) {
+  const theme = useTheme();
+  const isDark = themeMode === 'dark';
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const searchContainerRef = useRef(null);
+
+  const iconBtnSx = {
+    width: 42,
+    height: 42,
+    backgroundColor: 'background.paper',
+    border: theme.skysense.surfaceBorder,
+    boxShadow: theme.skysense.softShadow,
+    color: 'text.primary',
+    borderRadius: '14px',
+    flexShrink: 0,
+    transition: 'transform 160ms ease, border-color 160ms ease, color 160ms ease',
+    '&:hover': {
+      backgroundColor: 'background.paper',
+      borderColor: 'primary.main',
+      color: 'primary.main',
+    },
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (searchResults.length > 0) {
+      onSelectCity?.(searchResults[0]);
+      setDropdownOpen(false);
+    } else if (searchQuery.trim().length >= 2) {
+      setDropdownOpen(true);
+    }
+  };
+
+  const showSuggestions =
+    dropdownOpen && (searchQuery.trim().length >= 2 || isSearching || Boolean(searchError));
+
+  return (
+    <Box
+      component="header"
+      sx={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: { xs: 1.5, md: 2.5 },
+        mb: { xs: 2.5, md: 3 },
+      }}
+    >
+      {/* Current Location */}
+      <Stack
+        direction="row"
+        alignItems="center"
+        spacing={1}
+        sx={{
+          minWidth: 0,
+          order: 1,
+        }}
+      >
+        <Box
+          sx={{
+            width: 36,
+            height: 36,
+            borderRadius: '12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(89, 104, 255, 0.12)',
+            color: 'primary.main',
+            flexShrink: 0,
+          }}
+        >
+          <LocationOnOutlinedIcon sx={{ fontSize: 20 }} />
+        </Box>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            variant="subtitle1"
+            noWrap
+            sx={{
+              fontSize: { xs: '0.95rem', sm: '1.02rem' },
+              fontWeight: 700,
+              lineHeight: 1.2,
+              color: 'text.primary',
+            }}
+          >
+            {locationLabel}
+          </Typography>
+          <Typography
+            variant="caption"
+            noWrap
+            sx={{
+              display: 'block',
+              color: 'text.secondary',
+              fontSize: '0.73rem',
+            }}
+          >
+            {locationSubtitle}
+          </Typography>
+        </Box>
+      </Stack>
+
+      {/* Wide Rounded Weather Search Bar + Suggestions Dropdown */}
+      <ClickAwayListener onClickAway={() => setDropdownOpen(false)}>
+        <Box
+          ref={searchContainerRef}
+          sx={{
+            position: 'relative',
+            order: { xs: 3, md: 2 },
+            flex: { xs: '1 1 100%', md: '1 1 320px' },
+            maxWidth: { md: 520 },
+            minWidth: 0,
+          }}
+        >
+          <Box
+            component="form"
+            onSubmit={handleSubmit}
+            sx={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1.25,
+              px: 2,
+              height: 46,
+              backgroundColor: 'background.paper',
+              border: theme.skysense.surfaceBorder,
+              boxShadow: theme.skysense.softShadow,
+              borderRadius: '999px',
+              transition: 'border-color 180ms ease, box-shadow 180ms ease',
+              '&:focus-within': {
+                borderColor: 'primary.main',
+                boxShadow: '0 0 0 3px rgba(89, 104, 255, 0.14)',
+              },
+            }}
+          >
+            <SearchRoundedIcon sx={{ fontSize: 20, color: 'text.secondary', flexShrink: 0 }} />
+            <InputBase
+              value={searchQuery}
+              onFocus={() => setDropdownOpen(true)}
+              onChange={(e) => {
+                onSearchChange?.(e.target.value);
+                setDropdownOpen(true);
+              }}
+              placeholder="Search city or location..."
+              inputProps={{ 'aria-label': 'Search weather location' }}
+              sx={{
+                flexGrow: 1,
+                fontSize: '0.9rem',
+                color: 'text.primary',
+                '& input::placeholder': {
+                  color: 'text.secondary',
+                  opacity: 0.9,
+                },
+              }}
+            />
+            {isSearching && <CircularProgress size={16} thickness={5} />}
+          </Box>
+
+          {showSuggestions && (
+            <Paper
+              sx={{
+                position: 'absolute',
+                top: 'calc(100% + 8px)',
+                left: 0,
+                right: 0,
+                zIndex: theme.zIndex.modal,
+                borderRadius: '18px',
+                border: theme.skysense.surfaceBorder,
+                boxShadow: '0 16px 36px rgba(22, 29, 49, 0.12)',
+                overflow: 'hidden',
+                backgroundColor: 'background.paper',
+              }}
+            >
+              {isSearching ? (
+                <Box sx={{ px: 2, py: 1.5 }}>
+                  <Typography variant="body2" sx={{ fontSize: '0.84rem' }}>
+                    Searching matching cities...
+                  </Typography>
+                </Box>
+              ) : searchError ? (
+                <Box sx={{ px: 2, py: 1.5 }}>
+                  <Typography variant="body2" color="error" sx={{ fontSize: '0.84rem' }}>
+                    {searchError}
+                  </Typography>
+                </Box>
+              ) : searchResults.length === 0 ? (
+                <Box sx={{ px: 2, py: 1.5 }}>
+                  <Typography variant="body2" sx={{ fontSize: '0.84rem' }}>
+                    No matching cities found. Try another city name.
+                  </Typography>
+                </Box>
+              ) : (
+                <List dense disablePadding>
+                  {searchResults.map((city) => (
+                    <ListItemButton
+                      key={city.id}
+                      onClick={() => {
+                        onSelectCity?.(city);
+                        setDropdownOpen(false);
+                      }}
+                      sx={{
+                        px: 2,
+                        py: 1,
+                        '&:hover': {
+                          backgroundColor: 'rgba(89, 104, 255, 0.08)',
+                        },
+                      }}
+                    >
+                      <LocationOnOutlinedIcon
+                        sx={{ fontSize: 18, color: 'primary.main', mr: 1.25, flexShrink: 0 }}
+                      />
+                      <ListItemText
+                        primary={city.city}
+                        secondary={city.region || city.country}
+                        primaryTypographyProps={{
+                          fontSize: '0.88rem',
+                          fontWeight: 600,
+                          color: 'text.primary',
+                        }}
+                        secondaryTypographyProps={{
+                          fontSize: '0.75rem',
+                          color: 'text.secondary',
+                        }}
+                      />
+                    </ListItemButton>
+                  ))}
+                </List>
+              )}
+            </Paper>
+          )}
+        </Box>
+      </ClickAwayListener>
+
+      {/* Action Controls: Detect Location, Refresh, Notifications, Theme Toggle, Profile */}
+      <Stack
+        direction="row"
+        alignItems="center"
+        spacing={1}
+        sx={{
+          order: { xs: 2, md: 3 },
+          flexShrink: 0,
+        }}
+      >
+        <Tooltip title={isCustomLocation ? 'Switch back to my current location' : 'Detect my current location'}>
+          <IconButton
+            aria-label="Detect my current location"
+            onClick={onUseCurrentLocation}
+            sx={{
+              ...iconBtnSx,
+              color: isCustomLocation ? 'primary.main' : 'text.primary',
+            }}
+          >
+            <MyLocationRoundedIcon sx={{ fontSize: 19 }} />
+          </IconButton>
+        </Tooltip>
+
+        <Tooltip title="Refresh weather">
+          <IconButton
+            aria-label="Refresh weather"
+            onClick={onRefresh}
+            disabled={isRefreshing}
+            sx={iconBtnSx}
+          >
+            {isRefreshing ? (
+              <CircularProgress size={18} thickness={5} />
+            ) : (
+              <RefreshRoundedIcon sx={{ fontSize: 20 }} />
+            )}
+          </IconButton>
+        </Tooltip>
+
+        <Tooltip title="Notifications">
+          <IconButton aria-label="Notifications" sx={iconBtnSx}>
+            <Badge
+              variant="dot"
+              color="primary"
+              overlap="circular"
+              sx={{
+                '& .MuiBadge-dot': {
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  border: `1.5px solid ${theme.palette.background.paper}`,
+                },
+              }}
+            >
+              <NotificationsNoneRoundedIcon sx={{ fontSize: 20 }} />
+            </Badge>
+          </IconButton>
+        </Tooltip>
+
+        <Tooltip title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
+          <IconButton
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            onClick={onToggleTheme}
+            sx={iconBtnSx}
+          >
+            {isDark ? (
+              <LightModeOutlinedIcon sx={{ fontSize: 20 }} />
+            ) : (
+              <DarkModeOutlinedIcon sx={{ fontSize: 20 }} />
+            )}
+          </IconButton>
+        </Tooltip>
+
+        <Tooltip title="User profile">
+          <IconButton
+            aria-label="User profile"
+            sx={{
+              p: 0.35,
+              borderRadius: '14px',
+              border: theme.skysense.surfaceBorder,
+              backgroundColor: 'background.paper',
+              boxShadow: theme.skysense.softShadow,
+              '&:hover': {
+                borderColor: 'primary.main',
+              },
+            }}
+          >
+            <Avatar
+              sx={{
+                width: 34,
+                height: 34,
+                borderRadius: '11px',
+                backgroundColor: 'rgba(89, 104, 255, 0.14)',
+                color: 'primary.main',
+              }}
+            >
+              <PersonOutlineRoundedIcon sx={{ fontSize: 20 }} />
+            </Avatar>
+          </IconButton>
+        </Tooltip>
+      </Stack>
+    </Box>
+  );
+}
