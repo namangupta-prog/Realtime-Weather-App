@@ -238,30 +238,92 @@ export async function reverseGeocodeCoords(latitude, longitude, signal) {
   };
 }
 
+function scoreCityMatch(item, queryLower) {
+  const nameLower = (item.name || '').trim().toLowerCase();
+  const adminLower = (item.admin1 || '').trim().toLowerCase();
+
+  let matchTier = 0;
+  if (nameLower === queryLower) {
+    matchTier = 4000;
+  } else if (nameLower.startsWith(queryLower)) {
+    matchTier = 3000;
+  } else if (nameLower.includes(queryLower)) {
+    matchTier = 2000;
+  } else if (adminLower.includes(queryLower)) {
+    matchTier = 1000;
+  }
+
+  // Prefer capitals & major populated settlements within the same name-match tier
+  const featureBoost =
+    item.feature_code === 'PPLC'
+      ? 240
+      : item.feature_code === 'PPLA'
+        ? 180
+        : item.feature_code === 'PPLA2'
+          ? 120
+          : item.feature_code === 'PPL'
+            ? 60
+            : 0;
+
+  const popScore = item.population > 0 ? Math.log10(item.population + 1) * 45 : 0;
+  return matchTier + featureBoost + popScore;
+}
+
 export async function searchCities(query, signal) {
   const trimmed = query.trim();
   if (trimmed.length < 2) return [];
 
-  const url = `${OPEN_METEO_GEOCODE_URL}?name=${encodeURIComponent(trimmed)}&count=6&language=en&format=json`;
+  const url = `${OPEN_METEO_GEOCODE_URL}?name=${encodeURIComponent(trimmed)}&count=15&language=en&format=json`;
   const res = await fetch(url, { signal });
   if (!res.ok) {
     throw new Error(`City search failed (${res.status})`);
   }
 
   const data = await res.json();
-  const results = Array.isArray(data.results) ? data.results : [];
+  const rawResults = Array.isArray(data.results) ? data.results : [];
+  const queryLower = trimmed.toLowerCase();
 
-  return results.map((item) => ({
-    id: `${item.id}-${item.latitude}-${item.longitude}`,
-    city: item.name,
-    admin1: item.admin1 || '',
-    country: item.country || '',
-    label: [item.name, item.country].filter(Boolean).join(', '),
-    region: [item.admin1, item.country].filter(Boolean).join(', '),
-    latitude: item.latitude,
-    longitude: item.longitude,
-    timezone: item.timezone,
-  }));
+  const sorted = [...rawResults].sort(
+    (a, b) => scoreCityMatch(b, queryLower) - scoreCityMatch(a, queryLower)
+  );
+
+  // Deduplicate entries that share the exact same (city, admin1, country)
+  const seen = new Set();
+  const formatted = [];
+
+  for (const item of sorted) {
+    const city = item.name || '';
+    const admin1 = item.admin1 || '';
+    const country = item.country || '';
+    const dedupeKey = `${city.toLowerCase()}|${admin1.toLowerCase()}|${country.toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const subtitleParts = [];
+    if (admin1 && admin1.toLowerCase() !== city.toLowerCase()) {
+      subtitleParts.push(admin1);
+    } else if (admin1) {
+      subtitleParts.push(admin1);
+    }
+    if (country) {
+      subtitleParts.push(country);
+    }
+
+    formatted.push({
+      id: `${item.id}-${item.latitude}-${item.longitude}`,
+      city,
+      admin1,
+      country,
+      label: [city, country].filter(Boolean).join(', '),
+      region: subtitleParts.join(', '),
+      latitude: item.latitude,
+      longitude: item.longitude,
+      timezone: item.timezone,
+      population: item.population || 0,
+    });
+  }
+
+  return formatted;
 }
 
 export function transformForecastResponse(data, locationMeta, now = new Date()) {

@@ -85,7 +85,12 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
   const weatherAbortRef = useRef(null);
   const citiesAbortRef = useRef(null);
   const geoRequestIdRef = useRef(0);
+  const hasWeatherRef = useRef(false);
   const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    hasWeatherRef.current = Boolean(weatherData);
+  }, [weatherData]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -106,8 +111,8 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
     if (silent) {
       setIsRefreshing(true);
     } else {
-      setIsLoadingWeather((prev) => (weatherData ? prev : true));
-      setIsRefreshing(Boolean(weatherData));
+      setIsLoadingWeather((prev) => (hasWeatherRef.current ? prev : true));
+      setIsRefreshing(hasWeatherRef.current);
     }
     setWeatherError('');
 
@@ -126,7 +131,7 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
         setIsRefreshing(false);
       }
     }
-  }, [weatherData]);
+  }, []);
 
   const loadOtherCities = useCallback(async () => {
     citiesAbortRef.current?.abort();
@@ -177,11 +182,13 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
         setDetectedCoords(baseCoords);
         setActiveCoords(baseCoords);
 
+        weatherAbortRef.current?.abort();
         const controller = new AbortController();
+        weatherAbortRef.current = controller;
         const weatherPromise = fetchWeatherForLocation(baseCoords, controller.signal);
         const geoPromise = reverseGeocodeCoords(latitude, longitude, controller.signal);
 
-        setIsRefreshing(Boolean(weatherData));
+        setIsRefreshing(hasWeatherRef.current);
         setWeatherError('');
 
         try {
@@ -189,7 +196,7 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
             geoPromise.catch(() => ({ city: '', label: '', region: '' })),
             weatherPromise,
           ]);
-          if (!isMountedRef.current || geoRequestIdRef.current !== requestId) return;
+          if (!isMountedRef.current || controller.signal.aborted || geoRequestIdRef.current !== requestId) return;
 
           const mergedCoords = {
             latitude,
@@ -215,7 +222,7 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
           setIsLoadingWeather(false);
           setIsRefreshing(false);
         } catch (err) {
-          if (err?.name === 'AbortError' || !isMountedRef.current) return;
+          if (err?.name === 'AbortError' || !isMountedRef.current || controller.signal.aborted) return;
           setWeatherError('Could not load live weather for your location. Please try refreshing.');
           setIsLoadingWeather(false);
           setIsRefreshing(false);
@@ -247,7 +254,7 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
         maximumAge: 300000,
       }
     );
-  }, [loadWeatherForCoords, weatherData]);
+  }, [loadWeatherForCoords]);
 
   // Initial location detection + initial Other Cities load
   useEffect(() => {
@@ -309,6 +316,7 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
   }, [searchQuery]);
 
   const handleSelectCity = (cityObj) => {
+    geoRequestIdRef.current += 1;
     const coords = {
       latitude: cityObj.latitude,
       longitude: cityObj.longitude,

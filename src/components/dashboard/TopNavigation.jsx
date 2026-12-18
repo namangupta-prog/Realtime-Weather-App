@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   Avatar,
   Badge,
   Box,
+  ButtonBase,
   CircularProgress,
   ClickAwayListener,
   IconButton,
@@ -44,7 +45,29 @@ export default function TopNavigation({
   const theme = useTheme();
   const isDark = themeMode === 'dark';
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [showAllResults, setShowAllResults] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchContainerRef = useRef(null);
+  const optionRefs = useRef([]);
+  const listboxId = useId();
+
+  const initialLimit = 5;
+  const visibleResults = showAllResults
+    ? searchResults
+    : searchResults.slice(0, initialLimit);
+  const hasMoreResults = !showAllResults && searchResults.length > initialLimit;
+  const remainingCount = Math.max(0, searchResults.length - initialLimit);
+
+  useEffect(() => {
+    setShowAllResults(false);
+    setHighlightedIndex(-1);
+  }, [searchQuery, searchResults]);
+
+  useEffect(() => {
+    if (highlightedIndex >= 0 && optionRefs.current[highlightedIndex]) {
+      optionRefs.current[highlightedIndex].scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightedIndex]);
 
   const iconBtnSx = {
     width: 42,
@@ -63,13 +86,52 @@ export default function TopNavigation({
     },
   };
 
+  const selectResult = (city) => {
+    if (!city) return;
+    onSelectCity?.(city);
+    setDropdownOpen(false);
+    setHighlightedIndex(-1);
+    setShowAllResults(false);
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (searchResults.length > 0) {
-      onSelectCity?.(searchResults[0]);
-      setDropdownOpen(false);
+    if (highlightedIndex >= 0 && visibleResults[highlightedIndex]) {
+      selectResult(visibleResults[highlightedIndex]);
+    } else if (visibleResults.length > 0) {
+      selectResult(visibleResults[0]);
     } else if (searchQuery.trim().length >= 2) {
       setDropdownOpen(true);
+    }
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      setDropdownOpen(false);
+      setHighlightedIndex(-1);
+      return;
+    }
+
+    if (!showSuggestions || visibleResults.length === 0) {
+      if (e.key === 'ArrowDown' && searchQuery.trim().length >= 2) {
+        setDropdownOpen(true);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        prev < visibleResults.length - 1 ? prev + 1 : 0
+      );
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        prev > 0 ? prev - 1 : visibleResults.length - 1
+      );
+    } else if (e.key === 'Enter' && highlightedIndex >= 0 && visibleResults[highlightedIndex]) {
+      e.preventDefault();
+      selectResult(visibleResults[highlightedIndex]);
     }
   };
 
@@ -141,7 +203,12 @@ export default function TopNavigation({
       </Stack>
 
       {/* Wide Rounded Weather Search Bar + Suggestions Dropdown */}
-      <ClickAwayListener onClickAway={() => setDropdownOpen(false)}>
+      <ClickAwayListener
+        onClickAway={() => {
+          setDropdownOpen(false);
+          setHighlightedIndex(-1);
+        }}
+      >
         <Box
           ref={searchContainerRef}
           sx={{
@@ -177,12 +244,21 @@ export default function TopNavigation({
             <InputBase
               value={searchQuery}
               onFocus={() => setDropdownOpen(true)}
+              onKeyDown={handleKeyDown}
               onChange={(e) => {
                 onSearchChange?.(e.target.value);
                 setDropdownOpen(true);
               }}
               placeholder="Search city or location..."
-              inputProps={{ 'aria-label': 'Search weather location' }}
+              inputProps={{
+                'aria-label': 'Search weather location',
+                role: 'combobox',
+                'aria-expanded': showSuggestions,
+                'aria-controls': showSuggestions ? listboxId : undefined,
+                'aria-activedescendant':
+                  highlightedIndex >= 0 ? `${listboxId}-option-${highlightedIndex}` : undefined,
+                'aria-autocomplete': 'list',
+              }}
               sx={{
                 flexGrow: 1,
                 fontSize: '0.9rem',
@@ -203,16 +279,20 @@ export default function TopNavigation({
                 top: 'calc(100% + 8px)',
                 left: 0,
                 right: 0,
+                width: '100%',
+                maxHeight: 320,
+                overflowY: 'auto',
                 zIndex: theme.zIndex.modal,
                 borderRadius: '18px',
                 border: theme.skysense.surfaceBorder,
-                boxShadow: '0 16px 36px rgba(22, 29, 49, 0.12)',
-                overflow: 'hidden',
+                boxShadow: '0 14px 32px rgba(22, 29, 49, 0.12)',
                 backgroundColor: 'background.paper',
+                scrollbarWidth: 'thin',
               }}
             >
               {isSearching ? (
-                <Box sx={{ px: 2, py: 1.5 }}>
+                <Box sx={{ px: 2, py: 1.5, display: 'flex', alignItems: 'center', gap: 1.25 }}>
+                  <CircularProgress size={15} thickness={5} />
                   <Typography variant="body2" sx={{ fontSize: '0.84rem' }}>
                     Searching matching cities...
                   </Typography>
@@ -223,48 +303,95 @@ export default function TopNavigation({
                     {searchError}
                   </Typography>
                 </Box>
-              ) : searchResults.length === 0 ? (
+              ) : visibleResults.length === 0 ? (
                 <Box sx={{ px: 2, py: 1.5 }}>
                   <Typography variant="body2" sx={{ fontSize: '0.84rem' }}>
                     No matching cities found. Try another city name.
                   </Typography>
                 </Box>
               ) : (
-                <List dense disablePadding>
-                  {searchResults.map((city) => (
-                    <ListItemButton
-                      key={city.id}
-                      onClick={() => {
-                        onSelectCity?.(city);
-                        setDropdownOpen(false);
-                      }}
+                <>
+                  <List id={listboxId} role="listbox" dense disablePadding sx={{ py: 0.5 }}>
+                    {visibleResults.map((city, index) => {
+                      const isHighlighted = index === highlightedIndex;
+                      return (
+                        <ListItemButton
+                          key={city.id}
+                          id={`${listboxId}-option-${index}`}
+                          ref={(el) => {
+                            optionRefs.current[index] = el;
+                          }}
+                          role="option"
+                          aria-selected={isHighlighted}
+                          selected={isHighlighted}
+                          onMouseEnter={() => setHighlightedIndex(index)}
+                          onClick={() => selectResult(city)}
+                          sx={{
+                            px: 1.75,
+                            py: 0.8,
+                            mx: 0.5,
+                            borderRadius: '12px',
+                            '&.Mui-selected': {
+                              backgroundColor: 'rgba(89, 104, 255, 0.1)',
+                            },
+                            '&.Mui-selected:hover, &:hover': {
+                              backgroundColor: 'rgba(89, 104, 255, 0.12)',
+                            },
+                          }}
+                        >
+                          <LocationOnOutlinedIcon
+                            sx={{ fontSize: 17, color: 'primary.main', mr: 1.25, flexShrink: 0 }}
+                          />
+                          <ListItemText
+                            primary={city.city}
+                            secondary={city.region || city.country}
+                            primaryTypographyProps={{
+                              fontSize: '0.875rem',
+                              fontWeight: 600,
+                              color: 'text.primary',
+                              noWrap: true,
+                              lineHeight: 1.25,
+                            }}
+                            secondaryTypographyProps={{
+                              fontSize: '0.74rem',
+                              color: 'text.secondary',
+                              noWrap: true,
+                              lineHeight: 1.25,
+                            }}
+                          />
+                        </ListItemButton>
+                      );
+                    })}
+                  </List>
+
+                  {hasMoreResults && (
+                    <Box
                       sx={{
-                        px: 2,
-                        py: 1,
-                        '&:hover': {
-                          backgroundColor: 'rgba(89, 104, 255, 0.08)',
-                        },
+                        borderTop: theme.skysense.surfaceBorder,
+                        px: 1,
+                        py: 0.5,
                       }}
                     >
-                      <LocationOnOutlinedIcon
-                        sx={{ fontSize: 18, color: 'primary.main', mr: 1.25, flexShrink: 0 }}
-                      />
-                      <ListItemText
-                        primary={city.city}
-                        secondary={city.region || city.country}
-                        primaryTypographyProps={{
-                          fontSize: '0.88rem',
+                      <ButtonBase
+                        type="button"
+                        onClick={() => setShowAllResults(true)}
+                        sx={{
+                          width: '100%',
+                          py: 0.75,
+                          borderRadius: '10px',
+                          fontSize: '0.78rem',
                           fontWeight: 600,
-                          color: 'text.primary',
+                          color: 'primary.main',
+                          '&:hover': {
+                            backgroundColor: 'rgba(89, 104, 255, 0.08)',
+                          },
                         }}
-                        secondaryTypographyProps={{
-                          fontSize: '0.75rem',
-                          color: 'text.secondary',
-                        }}
-                      />
-                    </ListItemButton>
-                  ))}
-                </List>
+                      >
+                        Show {remainingCount} more result{remainingCount === 1 ? '' : 's'}
+                      </ButtonBase>
+                    </Box>
+                  )}
+                </>
               )}
             </Paper>
           )}
