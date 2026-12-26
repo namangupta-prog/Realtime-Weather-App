@@ -1,5 +1,5 @@
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
-const OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+const GEOAPIFY_PROXY_BASE_URL = '/api/geocode';
 const BIGDATACLOUD_REVERSE_URL = 'https://api.bigdatacloud.net/data/reverse-geocode-client';
 const NOMINATIM_REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
 
@@ -196,11 +196,12 @@ export async function reverseGeocodeCoords(latitude, longitude, signal) {
       const data = await res.json();
       const city = data.city || data.locality || data.principalSubdivision || '';
       const country = data.countryName || '';
+      const countryCode = (data.countryCode || '').trim().toUpperCase();
       const state = data.principalSubdivision || '';
       if (city || country) {
         const label = [city, country].filter(Boolean).join(', ');
         const region = [state, country].filter(Boolean).join(', ');
-        return { city: city || country, country, label, region };
+        return { city: city || country, country, countryCode, label, region };
       }
     }
   } catch (err) {
@@ -216,11 +217,13 @@ export async function reverseGeocodeCoords(latitude, longitude, signal) {
       const city =
         addr.city || addr.town || addr.village || addr.state_district || addr.state || '';
       const country = addr.country || '';
+      const countryCode = (addr.country_code || '').trim().toUpperCase();
       const state = addr.state || '';
       if (city || country) {
         return {
           city: city || country,
           country,
+          countryCode,
           label: [city, country].filter(Boolean).join(', '),
           region: [state, country].filter(Boolean).join(', '),
         };
@@ -233,97 +236,605 @@ export async function reverseGeocodeCoords(latitude, longitude, signal) {
   return {
     city: `${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°`,
     country: '',
+    countryCode: '',
     label: `${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°`,
     region: 'Detected Coordinates',
   };
 }
 
-function scoreCityMatch(item, queryLower) {
-  const nameLower = (item.name || '').trim().toLowerCase();
-  const adminLower = (item.admin1 || '').trim().toLowerCase();
+const GEOAPIFY_PLACE_RESULT_TYPES = new Set([
+  'country',
+  'state',
+  'county',
+  'city',
+  'town',
+  'village',
+  'hamlet',
+  'suburb',
+  'district',
+  'locality',
+  'borough',
+  'quarter',
+  'neighbourhood',
+  'postcode',
+]);
 
-  let matchTier = 0;
-  if (nameLower === queryLower) {
-    matchTier = 4000;
-  } else if (nameLower.startsWith(queryLower)) {
-    matchTier = 3000;
-  } else if (nameLower.includes(queryLower)) {
-    matchTier = 2000;
-  } else if (adminLower.includes(queryLower)) {
-    matchTier = 1000;
+const GEOAPIFY_RESULT_TYPE_SCORES = {
+  state: 420,
+  city: 340,
+  town: 270,
+  county: 230,
+  district: 220,
+  locality: 200,
+  suburb: 185,
+  borough: 185,
+  village: 170,
+  quarter: 150,
+  neighbourhood: 140,
+  hamlet: 130,
+  country: 120,
+  postcode: 60,
+};
+
+const GEOCODE_CACHE = new Map();
+const GEOCODE_CACHE_TTL_MS = 5 * 60 * 1000;
+
+const COUNTRY_QUALIFIER_ALIASES = {
+  uk: ['united kingdom', 'gb', 'england'],
+  usa: ['united states', 'us'],
+  us: ['united states'],
+  uae: ['united arab emirates', 'ae'],
+  russia: ['ru', 'russian federation'],
+  india: ['in'],
+};
+
+function formatGeoapifyClassification(resultType, category = '') {
+  switch ((resultType || '').toLowerCase()) {
+    case 'country':
+      return 'Country';
+    case 'state':
+      return 'State';
+    case 'county':
+      return 'District';
+    case 'district':
+      return 'District';
+    case 'city':
+      return 'City';
+    case 'town':
+      return 'Town';
+    case 'village':
+      return 'Village';
+    case 'hamlet':
+      return 'Hamlet';
+    case 'suburb':
+    case 'borough':
+    case 'quarter':
+    case 'neighbourhood':
+    case 'locality':
+      return 'Locality';
+    case 'postcode':
+      return 'Postal Area';
+    default:
+      if (category && category.includes('populated_place')) return 'Settlement';
+      return '';
   }
-
-  // Prefer capitals & major populated settlements within the same name-match tier
-  const featureBoost =
-    item.feature_code === 'PPLC'
-      ? 240
-      : item.feature_code === 'PPLA'
-        ? 180
-        : item.feature_code === 'PPLA2'
-          ? 120
-          : item.feature_code === 'PPL'
-            ? 60
-            : 0;
-
-  const popScore = item.population > 0 ? Math.log10(item.population + 1) * 45 : 0;
-  return matchTier + featureBoost + popScore;
 }
 
-export async function searchCities(query, signal) {
-  const trimmed = query.trim();
-  if (trimmed.length < 2) return [];
+function normalizeGeoText(value) {
+  return (value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
 
-  const url = `${OPEN_METEO_GEOCODE_URL}?name=${encodeURIComponent(trimmed)}&count=15&language=en&format=json`;
-  const res = await fetch(url, { signal });
-  if (!res.ok) {
-    throw new Error(`City search failed (${res.status})`);
+function parseSearchQuery(rawQuery) {
+  const trimmed = rawQuery.trim();
+  const commaParts = trimmed
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const cityTerm = commaParts[0] || trimmed;
+  const qualifierTerm = commaParts.length > 1 ? commaParts.slice(1).join(' ') : '';
+  return {
+    trimmed,
+    cityTerm,
+    qualifierTerm,
+  };
+}
+
+function isGeographicPlace(item) {
+  const rt = (item.result_type || '').toLowerCase();
+  if (GEOAPIFY_PLACE_RESULT_TYPES.has(rt)) return true;
+  const cat = (item.category || '').toLowerCase();
+  return (
+    cat.startsWith('populated_place') ||
+    cat.startsWith('administrative') ||
+    cat.startsWith('boundary')
+  );
+}
+
+function matchesQualifier(item, qualifierNorm) {
+  if (!qualifierNorm) return false;
+
+  const countryNorm = normalizeGeoText(item.country);
+  const countryCodeNorm = normalizeGeoText(item.country_code);
+  const stateNorm = normalizeGeoText(item.state || item.admin1);
+  const countyNorm = normalizeGeoText(item.county || item.admin2);
+  const cityNorm = normalizeGeoText(item.city);
+  const formattedNorm = normalizeGeoText(item.formatted);
+
+  const tokens = qualifierNorm.split(/[\s,]+/).filter(Boolean);
+  if (tokens.length === 0) return false;
+
+  return tokens.every((token) => {
+    const candidates = [token, ...(COUNTRY_QUALIFIER_ALIASES[token] || [])];
+    return candidates.some(
+      (candidate) =>
+        countryCodeNorm === candidate ||
+        countryNorm === candidate ||
+        countryNorm.includes(candidate) ||
+        stateNorm === candidate ||
+        stateNorm.includes(candidate) ||
+        countyNorm.includes(candidate) ||
+        cityNorm.includes(candidate) ||
+        formattedNorm.includes(candidate)
+    );
+  });
+}
+
+export function scoreCityMatch(item, queryInput, userCountryCode = '') {
+  const { cityTerm, qualifierTerm } =
+    typeof queryInput === 'string' ? parseSearchQuery(queryInput) : queryInput;
+
+  const cityRawLower = cityTerm.trim().toLowerCase();
+  const cityNorm = normalizeGeoText(cityTerm);
+  const qualifierNorm = normalizeGeoText(qualifierTerm);
+
+  const nameRawLower = (item.name || '').trim().toLowerCase();
+  const nameNorm = normalizeGeoText(item.name);
+  const cityFieldNorm = normalizeGeoText(item.city);
+  const formattedFirstNorm = normalizeGeoText((item.formatted || '').split(',')[0]);
+  const stateNorm = normalizeGeoText(item.state || item.admin1);
+  const countyNorm = normalizeGeoText(item.county || item.admin2);
+  const suburbNorm = normalizeGeoText(item.suburb);
+  const formattedNorm = normalizeGeoText(item.formatted);
+
+  const itemCountryCode = (item.country_code || '').trim().toUpperCase();
+  const normalizedUserCC = (userCountryCode || '').trim().toUpperCase();
+  const inUserCountry = Boolean(normalizedUserCC && itemCountryCode === normalizedUserCC);
+  const geoPlace = isGeographicPlace(item);
+  const qualifierMatched = Boolean(qualifierNorm && matchesQualifier(item, qualifierNorm));
+
+  const qualifierBoost = qualifierMatched ? 200000 : 0;
+
+  let matchTier = 0;
+  let exactSpellingBonus = 0;
+
+  if (nameNorm === cityNorm) {
+    // 1. Exact primary-name match (explicit qualifier > live GPS country > global)
+    matchTier = inUserCountry ? 100000 : 80000;
+    if (nameRawLower === cityRawLower) {
+      exactSpellingBonus = 100;
+    }
+  } else if (
+    formattedFirstNorm === cityNorm ||
+    (cityFieldNorm === cityNorm && (item.result_type === 'city' || item.result_type === 'town'))
+  ) {
+    // Primary formatted city label matches exactly (e.g. Geoapify "Greater London" -> formatted "London, ENG, United Kingdom")
+    matchTier = inUserCountry ? 100000 : 80000;
+  } else if (nameNorm.startsWith(cityNorm)) {
+    // 2. Prefix match on primary name
+    matchTier = inUserCountry ? 60000 : 40000;
+  } else if (
+    suburbNorm === cityNorm ||
+    stateNorm === cityNorm ||
+    countyNorm === cityNorm
+  ) {
+    // 3. Exact administrative field match when primary field is more specific
+    matchTier = inUserCountry ? 32000 : 28000;
+  } else if (formattedNorm.includes(cityNorm) || nameNorm.includes(cityNorm)) {
+    // 4. Alternative-name or partial match — always ranked strictly below exact/prefix primary names
+    const isAltMatch = !nameNorm.includes(cityNorm);
+    matchTier = isAltMatch
+      ? inUserCountry
+        ? 18000
+        : 15000
+      : inUserCountry
+        ? 12000
+        : 8000;
   }
 
-  const data = await res.json();
-  const rawResults = Array.isArray(data.results) ? data.results : [];
-  const queryLower = trimmed.toLowerCase();
+  // Ensure non-settlement POIs (amenities/streets) never outrank populated places/admin settlements
+  const placeQualityAdjustment = geoPlace ? 5000 : -40000;
+  const typeBoost = GEOAPIFY_RESULT_TYPE_SCORES[(item.result_type || '').toLowerCase()] || 0;
 
-  const sorted = [...rawResults].sort(
-    (a, b) => scoreCityMatch(b, queryLower) - scoreCityMatch(a, queryLower)
+  const rankObj = item.rank || {};
+  const confidenceScore =
+    typeof rankObj.confidence === 'number' ? Math.round(rankObj.confidence * 80) : 0;
+  const importanceScore =
+    typeof rankObj.importance === 'number' ? Math.round(rankObj.importance * 600) : 0;
+  const popularityScore =
+    typeof rankObj.popularity === 'number'
+      ? Math.min(200, Math.round(rankObj.popularity * 40))
+      : 0;
+
+  return (
+    qualifierBoost +
+    matchTier +
+    exactSpellingBonus +
+    placeQualityAdjustment +
+    typeBoost +
+    confidenceScore +
+    importanceScore +
+    popularityScore
+  );
+}
+
+function normalizeGeoapifyResult(raw) {
+  const resultType = (raw.result_type || '').toLowerCase();
+  const primaryName =
+    raw.name ||
+    (resultType ? raw[resultType] : '') ||
+    raw.village ||
+    raw.hamlet ||
+    raw.suburb ||
+    raw.locality ||
+    raw.town ||
+    raw.city ||
+    raw.county ||
+    raw.state ||
+    raw.address_line1 ||
+    '';
+
+  const lat = Number(raw.lat);
+  const lon = Number(raw.lon);
+  if (!primaryName || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+
+  const state = raw.state || '';
+  const county = raw.county || '';
+  const cityField = raw.city || raw.town || raw.village || '';
+  const suburb = raw.suburb || raw.quarter || raw.neighbourhood || '';
+  const country = raw.country || '';
+  const countryCode = (raw.country_code || '').trim().toUpperCase();
+  const timezone =
+    typeof raw.timezone === 'object' && raw.timezone !== null
+      ? raw.timezone.name || ''
+      : raw.timezone || '';
+
+  return {
+    place_id: raw.place_id || `${lat.toFixed(5)}-${lon.toFixed(5)}-${primaryName}`,
+    name: primaryName,
+    country,
+    country_code: countryCode,
+    state,
+    county,
+    city: cityField || primaryName,
+    suburb,
+    postcode: raw.postcode || '',
+    lat,
+    lon,
+    result_type: resultType,
+    category: raw.category || '',
+    rank: raw.rank || null,
+    timezone,
+    formatted: raw.formatted || '',
+    address_line1: raw.address_line1 || '',
+    address_line2: raw.address_line2 || '',
+  };
+}
+
+async function fetchGeoapifyProxy({ endpoint, text, limit = 40, bias, type, signal }) {
+  const params = new URLSearchParams({
+    text,
+    limit: String(Math.min(100, Math.max(1, limit))),
+    lang: 'en',
+    format: 'json',
+  });
+  if (bias) params.set('bias', bias);
+  if (type) params.set('type', type);
+
+  const res = await fetch(`${GEOAPIFY_PROXY_BASE_URL}/${endpoint}?${params.toString()}`, {
+    signal,
+  });
+
+  const payload = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(payload?.error || `Location search failed (${res.status})`);
+  }
+
+  const rawList = Array.isArray(payload?.results) ? payload.results : [];
+  return rawList.map(normalizeGeoapifyResult).filter(Boolean);
+}
+
+function mergeDeduplicatedGeoapifyResults(resultLists) {
+  const byPlaceId = new Map();
+  const accepted = [];
+
+  for (const list of resultLists) {
+    for (const item of list) {
+      if (byPlaceId.has(item.place_id)) continue;
+
+      const normName = normalizeGeoText(item.name);
+      const normState = normalizeGeoText(item.state);
+      const normCounty = normalizeGeoText(item.county);
+      const cc = item.country_code;
+      const itemIsGeo = isGeographicPlace(item);
+
+      const equivalentIndex = accepted.findIndex((existing) => {
+        if (isGeographicPlace(existing) !== itemIsGeo) return false;
+        if (normalizeGeoText(existing.name) !== normName) return false;
+        if (existing.country_code !== cc) return false;
+
+        const sameState =
+          !normState ||
+          !normalizeGeoText(existing.state) ||
+          normalizeGeoText(existing.state) === normState;
+        const sameCounty =
+          !normCounty ||
+          !normalizeGeoText(existing.county) ||
+          normalizeGeoText(existing.county) === normCounty;
+
+        if (!sameState && !sameCounty) return false;
+        return (
+          Math.abs(existing.lat - item.lat) < 0.04 && Math.abs(existing.lon - item.lon) < 0.04
+        );
+      });
+
+      if (equivalentIndex === -1) {
+        byPlaceId.set(item.place_id, item);
+        accepted.push(item);
+      } else {
+        const existing = accepted[equivalentIndex];
+        const existingImp = existing.rank?.importance || 0;
+        const itemImp = item.rank?.importance || 0;
+        if (itemImp > existingImp) {
+          byPlaceId.set(item.place_id, item);
+          accepted[equivalentIndex] = item;
+        }
+      }
+    }
+  }
+
+  return accepted;
+}
+
+export async function searchCities(query, optionsOrSignal) {
+  const parsed = parseSearchQuery(query);
+  if (parsed.cityTerm.length < 2) return [];
+
+  let countryCode = '';
+  let userLat;
+  let userLon;
+  let signal;
+  if (optionsOrSignal && typeof optionsOrSignal === 'object') {
+    if ('aborted' in optionsOrSignal) {
+      signal = optionsOrSignal;
+    } else {
+      countryCode = (optionsOrSignal.countryCode || '').trim().toUpperCase();
+      userLat = optionsOrSignal.latitude;
+      userLon = optionsOrSignal.longitude;
+      signal = optionsOrSignal.signal;
+    }
+  }
+
+  const hasCoords = Number.isFinite(userLat) && Number.isFinite(userLon);
+  const coordKey = hasCoords ? `${userLat.toFixed(1)},${userLon.toFixed(1)}` : 'NOCOORDS';
+  const cacheKey = `${parsed.trimmed.toLowerCase()}|${countryCode || 'GLOBAL'}|${coordKey}`;
+  const cached = GEOCODE_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.ts < GEOCODE_CACHE_TTL_MS) {
+    return cached.results;
+  }
+
+  const hasQualifier = Boolean(parsed.qualifierTerm);
+  const softBias = !hasQualifier
+    ? [
+        hasCoords ? `proximity:${userLon.toFixed(4)},${userLat.toFixed(4)}` : '',
+        countryCode ? `countrycode:${countryCode.toLowerCase()}` : '',
+      ]
+        .filter(Boolean)
+        .join('|')
+    : '';
+
+  const primaryRequests = [];
+
+  if (softBias) {
+    // Query A: Geoapify Autocomplete with soft live-GPS country/proximity bias
+    primaryRequests.push(
+      fetchGeoapifyProxy({
+        endpoint: 'autocomplete',
+        text: parsed.trimmed,
+        limit: 40,
+        bias: softBias,
+        signal,
+      })
+    );
+  }
+
+  // Query B: Global unbiased Geoapify Autocomplete (so global cities are never crowded out)
+  primaryRequests.push(
+    fetchGeoapifyProxy({
+      endpoint: 'autocomplete',
+      text: parsed.trimmed,
+      limit: 40,
+      signal,
+    }).catch((err) => {
+      if (err?.name === 'AbortError' || !softBias) throw err;
+      return [];
+    })
   );
 
-  // Deduplicate entries that share the exact same (city, admin1, country)
-  const seen = new Set();
-  const formatted = [];
+  const settledPrimary = await Promise.all(primaryRequests);
+  let merged = mergeDeduplicatedGeoapifyResults(settledPrimary);
 
-  for (const item of sorted) {
-    const city = item.name || '';
-    const admin1 = item.admin1 || '';
-    const country = item.country || '';
-    const dedupeKey = `${city.toLowerCase()}|${admin1.toLowerCase()}|${country.toLowerCase()}`;
-    if (seen.has(dedupeKey)) continue;
-    seen.add(dedupeKey);
+  const cityNorm = normalizeGeoText(parsed.cityTerm);
+  const qualifierNorm = normalizeGeoText(parsed.qualifierTerm);
 
-    const subtitleParts = [];
-    if (admin1 && admin1.toLowerCase() !== city.toLowerCase()) {
-      subtitleParts.push(admin1);
-    } else if (admin1) {
-      subtitleParts.push(admin1);
+  const hasExactGeoPlaceInCountry = Boolean(
+    countryCode &&
+      merged.some(
+        (r) =>
+          isGeographicPlace(r) &&
+          normalizeGeoText(r.name) === cityNorm &&
+          r.country_code === countryCode
+      )
+  );
+
+  const hasExactQualifiedPlace = Boolean(
+    hasQualifier &&
+      merged.some(
+        (r) =>
+          isGeographicPlace(r) &&
+          normalizeGeoText(r.name) === cityNorm &&
+          matchesQualifier(r, qualifierNorm)
+      )
+  );
+
+  const hasExactGlobalPlace = merged.some(
+    (r) => isGeographicPlace(r) && normalizeGeoText(r.name) === cityNorm
+  );
+
+  // Geoapify internal fallback: Forward Geocoding (/search) and targeted type=locality search
+  const needsGeoapifyFallback =
+    merged.length < 5 ||
+    (hasQualifier && !hasExactQualifiedPlace) ||
+    Boolean(countryCode && !hasQualifier && !hasExactGeoPlaceInCountry) ||
+    (!hasQualifier && !hasExactGlobalPlace);
+
+  if (needsGeoapifyFallback) {
+    const fallbackRequests = [
+      fetchGeoapifyProxy({
+        endpoint: 'search',
+        text: parsed.trimmed,
+        limit: 50,
+        bias: softBias || undefined,
+        signal,
+      }).catch((err) => {
+        if (err?.name === 'AbortError') throw err;
+        return [];
+      }),
+      fetchGeoapifyProxy({
+        endpoint: 'autocomplete',
+        text: parsed.trimmed,
+        limit: 50,
+        type: 'locality',
+        bias: softBias || undefined,
+        signal,
+      }).catch((err) => {
+        if (err?.name === 'AbortError') throw err;
+        return [];
+      }),
+    ];
+
+    if (hasQualifier && parsed.cityTerm !== parsed.trimmed) {
+      fallbackRequests.push(
+        fetchGeoapifyProxy({
+          endpoint: 'search',
+          text: parsed.cityTerm,
+          limit: 50,
+          type: 'locality',
+          signal,
+        }).catch((err) => {
+          if (err?.name === 'AbortError') throw err;
+          return [];
+        })
+      );
     }
-    if (country) {
-      subtitleParts.push(country);
-    }
 
-    formatted.push({
-      id: `${item.id}-${item.latitude}-${item.longitude}`,
-      city,
-      admin1,
-      country,
-      label: [city, country].filter(Boolean).join(', '),
-      region: subtitleParts.join(', '),
-      latitude: item.latitude,
-      longitude: item.longitude,
-      timezone: item.timezone,
-      population: item.population || 0,
-    });
+    const fallbackResults = await Promise.all(fallbackRequests);
+    merged = mergeDeduplicatedGeoapifyResults([merged, ...fallbackResults]);
   }
 
-  return formatted;
+  // Filter out non-geographic POI noise (shops, fuel stations, streets) whenever geographic places exist
+  const geographicOnly = merged.filter(isGeographicPlace);
+  const candidatePool = geographicOnly.length > 0 ? geographicOnly : merged;
+
+  const scored = candidatePool.map((item) => ({
+    item,
+    score: scoreCityMatch(item, parsed, countryCode),
+  }));
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    const impDiff = (b.item.rank?.importance || 0) - (a.item.rank?.importance || 0);
+    if (impDiff !== 0) return impDiff;
+    return String(a.item.place_id || '').localeCompare(String(b.item.place_id || ''));
+  });
+
+  const formattedResults = scored.map(({ item, score }) => {
+    const subtitleParts = [];
+    if (
+      item.result_type !== 'city' &&
+      item.city &&
+      normalizeGeoText(item.city) !== normalizeGeoText(item.name)
+    ) {
+      subtitleParts.push(item.city);
+    }
+    if (
+      item.county &&
+      normalizeGeoText(item.county) !== normalizeGeoText(item.name) &&
+      normalizeGeoText(item.county) !== normalizeGeoText(item.city) &&
+      normalizeGeoText(item.county) !== normalizeGeoText(item.state)
+    ) {
+      subtitleParts.push(item.county);
+    }
+    if (
+      item.state &&
+      normalizeGeoText(item.state) !== normalizeGeoText(item.name)
+    ) {
+      subtitleParts.push(item.state);
+    }
+    if (item.country) {
+      subtitleParts.push(item.country);
+    }
+
+    const labelParts = [item.name];
+    if (
+      item.state &&
+      normalizeGeoText(item.state) !== normalizeGeoText(item.name)
+    ) {
+      labelParts.push(item.state);
+    }
+    if (item.country) {
+      labelParts.push(item.country);
+    }
+
+    return {
+      id: item.place_id,
+      place_id: item.place_id,
+      name: item.name,
+      city: item.name,
+      admin1: item.state,
+      admin2: item.county,
+      state: item.state,
+      county: item.county,
+      suburb: item.suburb,
+      postcode: item.postcode,
+      country: item.country,
+      country_code: item.country_code,
+      label: [item.name, item.country].filter(Boolean).join(', ') || item.formatted,
+      fullLabel: labelParts.join(', '),
+      region: subtitleParts.join(', '),
+      latitude: item.lat,
+      longitude: item.lon,
+      lat: item.lat,
+      lon: item.lon,
+      result_type: item.result_type,
+      category: item.category,
+      rank: item.rank,
+      classification: formatGeoapifyClassification(item.result_type, item.category),
+      timezone: item.timezone,
+      score,
+    };
+  });
+
+  if (GEOCODE_CACHE.size >= 100) {
+    const oldestKey = GEOCODE_CACHE.keys().next().value;
+    GEOCODE_CACHE.delete(oldestKey);
+  }
+  GEOCODE_CACHE.set(cacheKey, { ts: Date.now(), results: formattedResults });
+
+  return formattedResults;
 }
 
 export function transformForecastResponse(data, locationMeta, now = new Date()) {

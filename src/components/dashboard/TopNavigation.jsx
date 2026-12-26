@@ -52,11 +52,12 @@ export default function TopNavigation({
   const listboxId = useId();
 
   const initialLimit = 5;
+  const maxExpandedResults = initialLimit + 50;
   const visibleResults = showAllResults
-    ? searchResults
+    ? searchResults.slice(0, maxExpandedResults)
     : searchResults.slice(0, initialLimit);
   const hasMoreResults = !showAllResults && searchResults.length > initialLimit;
-  const remainingCount = Math.max(0, searchResults.length - initialLimit);
+  const remainingCount = Math.min(50, Math.max(0, searchResults.length - initialLimit));
 
   useEffect(() => {
     setShowAllResults(false);
@@ -359,6 +360,25 @@ export default function TopNavigation({
                               lineHeight: 1.25,
                             }}
                           />
+                          {city.classification && (
+                            <Typography
+                              component="span"
+                              sx={{
+                                ml: 1,
+                                px: 0.9,
+                                py: 0.2,
+                                borderRadius: '999px',
+                                backgroundColor: 'rgba(89, 104, 255, 0.09)',
+                                color: 'primary.main',
+                                fontSize: '0.68rem',
+                                fontWeight: 600,
+                                lineHeight: 1.3,
+                                flexShrink: 0,
+                              }}
+                            >
+                              {city.classification}
+                            </Typography>
+                          )}
                         </ListItemButton>
                       );
                     })}

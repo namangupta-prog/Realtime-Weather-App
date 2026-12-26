@@ -193,7 +193,7 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
 
         try {
           const [resolvedPlace, forecast] = await Promise.all([
-            geoPromise.catch(() => ({ city: '', label: '', region: '' })),
+            geoPromise.catch(() => ({ city: '', countryCode: '', label: '', region: '' })),
             weatherPromise,
           ]);
           if (!isMountedRef.current || controller.signal.aborted || geoRequestIdRef.current !== requestId) return;
@@ -202,6 +202,7 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
             latitude,
             longitude,
             city: resolvedPlace.city || forecast.location.city,
+            countryCode: resolvedPlace.countryCode || '',
             label: resolvedPlace.label || forecast.location.label,
             region: resolvedPlace.region || forecast.location.region,
           };
@@ -297,13 +298,18 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
 
     const timer = window.setTimeout(async () => {
       try {
-        const results = await searchCities(trimmed, controller.signal);
+        const results = await searchCities(trimmed, {
+          countryCode: detectedCoords?.countryCode || '',
+          latitude: detectedCoords?.latitude,
+          longitude: detectedCoords?.longitude,
+          signal: controller.signal,
+        });
         if (!isMountedRef.current || controller.signal.aborted) return;
         setSearchResults(results);
         setIsSearching(false);
       } catch (err) {
         if (err?.name === 'AbortError' || !isMountedRef.current) return;
-        setSearchError('Could not fetch city suggestions.');
+        setSearchError(err?.message || 'Could not fetch city suggestions.');
         setSearchResults([]);
         setIsSearching(false);
       }
@@ -313,7 +319,7 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery]);
+  }, [searchQuery, detectedCoords?.countryCode]);
 
   const handleSelectCity = (cityObj) => {
     geoRequestIdRef.current += 1;
