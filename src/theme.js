@@ -46,7 +46,23 @@ export function createAppTheme(mode = 'light') {
       borderRadius: 14,
     },
     skysense: {
-      sidebarBg: '#FFFFFF',
+      sidebarBg: isDark
+        ? 'linear-gradient(180deg, #181E34 0%, #12172A 100%)'
+        : 'linear-gradient(180deg, #19213A 0%, #12182C 100%)',
+      sidebarBorder: isDark
+        ? '1px solid rgba(255, 255, 255, 0.08)'
+        : '1px solid rgba(22, 29, 49, 0.14)',
+      sidebarShadow: isDark
+        ? '0 16px 38px rgba(0, 0, 0, 0.42)'
+        : '0 16px 36px rgba(22, 29, 49, 0.16)',
+      sidebarBrandText: isDark ? '#EEF1FF' : '#F4F6FF',
+      sidebarIconMuted: isDark ? '#8892B3' : '#94A0C6',
+      sidebarHoverBg: isDark
+        ? 'rgba(89, 104, 255, 0.14)'
+        : 'rgba(255, 255, 255, 0.08)',
+      sidebarDivider: isDark
+        ? 'rgba(255, 255, 255, 0.08)'
+        : 'rgba(255, 255, 255, 0.1)',
       surfaceBorder: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid #EAEEF6',
       softShadow: isDark
         ? '0 10px 30px rgba(0, 0, 0, 0.35)'
@@ -90,12 +106,16 @@ export function createAppTheme(mode = 'light') {
       MuiTooltip: {
         styleOverrides: {
           tooltip: {
-            backgroundColor: '#161D31',
+            backgroundColor: isDark ? '#212845' : '#161D31',
             color: '#FFFFFF',
+            border: isDark ? '1px solid rgba(255, 255, 255, 0.1)' : 'none',
             fontSize: '0.75rem',
             fontWeight: 500,
             borderRadius: 8,
             padding: '6px 10px',
+          },
+          arrow: {
+            color: isDark ? '#212845' : '#161D31',
           },
         },
       },

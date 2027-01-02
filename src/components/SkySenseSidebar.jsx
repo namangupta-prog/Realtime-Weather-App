@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import {
   Box,
   ButtonBase,
@@ -7,7 +6,6 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import LiquidNavIndicator from './LiquidNavIndicator';
 import {
   AnalyticsNavIcon,
   CalendarNavIcon,
@@ -51,7 +49,9 @@ export const NAV_ITEMS = [
   },
 ];
 
-function BrandHeader({ compact = false }) {
+function BrandHeader({ compact = false, onHomeClick }) {
+  const theme = useTheme();
+
   return (
     <Box
       sx={{
@@ -59,27 +59,69 @@ function BrandHeader({ compact = false }) {
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        textAlign: 'center',
-        pt: compact ? 2.25 : 3.25,
-        px: 0.5,
+        px: 0.75,
         flexShrink: 0,
       }}
     >
-      <SkySenseLogo size={compact ? 22 : 28} />
-      <Typography
-        component="span"
+      <Tooltip title="SkySense Dashboard" placement="right" arrow>
+        <ButtonBase
+          type="button"
+          onClick={onHomeClick}
+          aria-label="SkySense Dashboard"
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: '14px',
+            p: 0.5,
+            transition: 'transform 180ms ease, opacity 180ms ease',
+            '&:hover': {
+              transform: 'translateY(-1px)',
+            },
+          }}
+        >
+          <Box
+            sx={{
+              width: compact ? 36 : 42,
+              height: compact ? 36 : 42,
+              borderRadius: compact ? '12px' : '14px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'rgba(89, 104, 255, 0.14)',
+              border: '1px solid rgba(110, 123, 255, 0.24)',
+              boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+            }}
+          >
+            <SkySenseLogo size={compact ? 20 : 23} />
+          </Box>
+          <Typography
+            component="span"
+            sx={{
+              mt: 0.75,
+              fontSize: compact ? '0.62rem' : '0.68rem',
+              fontWeight: 700,
+              lineHeight: 1.15,
+              letterSpacing: '-0.01em',
+              color: theme.skysense.sidebarBrandText,
+              userSelect: 'none',
+            }}
+          >
+            SkySense
+          </Typography>
+        </ButtonBase>
+      </Tooltip>
+
+      <Box
+        aria-hidden="true"
         sx={{
-          mt: 0.5,
-          fontSize: compact ? '0.72rem' : '0.95rem',
-          fontWeight: 700,
-          lineHeight: 1.2,
-          letterSpacing: '-0.02em',
-          color: '#222638',
-          userSelect: 'none',
+          width: compact ? 26 : 34,
+          height: '1px',
+          mt: compact ? 1.5 : 2,
+          backgroundColor: theme.skysense.sidebarDivider,
         }}
-      >
-        SkySense
-      </Typography>
+      />
     </Box>
   );
 }
@@ -88,21 +130,11 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const isTablet = useMediaQuery(theme.breakpoints.between('sm', 'md'));
-  const pillRefs = useRef({});
 
-  const registerPillRef = (id) => (el) => {
-    if (el) {
-      pillRefs.current[id] = el;
-    } else {
-      delete pillRefs.current[id];
-    }
-  };
-
-  const sidebarWidth = isMobile ? 88 : isTablet ? 124 : 138;
-  const stripWidth = isMobile ? 13 : isTablet ? 18 : 20;
-  const whiteWidth = sidebarWidth - stripWidth;
-  const buttonHeight = isMobile ? 44 : isTablet ? 52 : 56;
-  const rightMargin = isMobile ? 10 : isTablet ? 18 : 22;
+  const sidebarWidth = isMobile ? 64 : isTablet ? 72 : 80;
+  const buttonSize = isMobile ? 42 : isTablet ? 44 : 46;
+  const itemGap = isMobile ? 8 : isTablet ? 10 : 12;
+  const itemRadius = isMobile ? '12px' : '14px';
   const activeIndex = Math.max(
     0,
     items.findIndex((item) => item.id === activeId)
@@ -120,138 +152,139 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
         my: { xs: '10px', sm: '16px' },
         ml: { xs: '10px', sm: '16px' },
         display: 'flex',
-        flexDirection: 'row',
-        backgroundColor: '#FFFFFF',
-        borderRadius: { xs: '22px', sm: '28px', md: '30px' },
-        overflow: 'hidden',
+        flexDirection: 'column',
+        alignItems: 'center',
+        background: theme.skysense.sidebarBg,
+        border: theme.skysense.sidebarBorder,
+        boxShadow: theme.skysense.sidebarShadow,
+        borderRadius: { xs: '20px', sm: '24px' },
+        py: { xs: 1.75, sm: 2.25 },
+        overflowY: 'auto',
+        overflowX: 'hidden',
+        scrollbarWidth: 'none',
+        transition: 'width 200ms ease, background 220ms ease, border-color 220ms ease',
+        '&::-webkit-scrollbar': {
+          display: 'none',
+        },
       }}
     >
-      {/* Left vertical light-grey strip running the full height of the sidebar */}
-      <Box
-        aria-hidden="true"
-        sx={{
-          width: stripWidth,
-          flexShrink: 0,
-          height: '100%',
-          backgroundColor: '#EFF1F6',
-        }}
+      <BrandHeader
+        compact={isMobile}
+        onHomeClick={() => onSelect(items[0]?.id || 'dashboard')}
       />
 
-      {/* Main white sidebar column */}
       <Box
+        component="nav"
+        aria-label="Primary navigation"
         sx={{
+          mt: { xs: 1.75, sm: 2.5 },
+          width: '100%',
           flexGrow: 1,
-          minWidth: 0,
-          height: '100%',
           display: 'flex',
           flexDirection: 'column',
-          alignItems: 'stretch',
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          scrollbarWidth: 'none',
-          '&::-webkit-scrollbar': {
-            display: 'none',
-          },
+          alignItems: 'center',
         }}
       >
-        <BrandHeader compact={isMobile} />
-
         <Box
-          component="nav"
-          aria-label="Primary navigation"
+          component="ul"
           sx={{
-            mt: { xs: '24px', sm: 'clamp(28px, 5.5vh, 54px)' },
-            pb: { xs: '24px', sm: 'clamp(32px, 8vh, 84px)' },
-            flexGrow: 1,
+            position: 'relative',
+            width: '100%',
             display: 'flex',
             flexDirection: 'column',
+            alignItems: 'center',
+            gap: `${itemGap}px`,
+            m: 0,
+            p: 0,
+            listStyle: 'none',
           }}
         >
+          {/* Compact rounded active highlight */}
           <Box
-            component="ul"
+            aria-hidden="true"
             sx={{
-              position: 'relative',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: { xs: '10px', sm: 'clamp(12px, 2.2vh, 22px)' },
-              m: 0,
-              p: 0,
-              listStyle: 'none',
+              position: 'absolute',
+              top: 0,
+              left: '50%',
+              width: buttonSize,
+              height: buttonSize,
+              borderRadius: itemRadius,
+              background: theme.skysense.statsShortcutBg,
+              border: '1px solid rgba(255, 255, 255, 0.16)',
+              boxShadow: '0 8px 20px -4px rgba(89, 104, 255, 0.55)',
+              transform: `translate(-50%, ${activeIndex * (buttonSize + itemGap)}px)`,
+              transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+              pointerEvents: 'none',
+              zIndex: 0,
+              '@media (prefers-reduced-motion: reduce)': {
+                transition: 'none',
+              },
             }}
-          >
-            {items.map((item) => {
-              const Icon = item.icon;
-              const isActive = item.id === activeId;
+          />
 
-              return (
-                <Box
-                  component="li"
-                  key={item.id}
-                  sx={{ width: '100%', position: 'relative', zIndex: 1 }}
-                >
-                  <Tooltip title={item.label} placement="right" arrow>
-                    <ButtonBase
-                      ref={registerPillRef(item.id)}
-                      type="button"
-                      disableRipple
-                      onClick={() => onSelect(item.id)}
-                      aria-label={item.label}
-                      aria-current={isActive ? 'page' : undefined}
-                      sx={{
-                        position: 'relative',
-                        zIndex: 1,
-                        width: '100%',
-                        height: buttonHeight,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        borderRadius: '28px',
-                        backgroundColor: 'transparent',
-                        color: isActive ? '#FFFFFF' : '#8D93A3',
+          {items.map((item) => {
+            const Icon = item.icon;
+            const isActive = item.id === activeId;
+
+            return (
+              <Box
+                component="li"
+                key={item.id}
+                sx={{
+                  position: 'relative',
+                  zIndex: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Tooltip title={item.label} placement="right" arrow enterDelay={120}>
+                  <ButtonBase
+                    type="button"
+                    disableRipple
+                    onClick={() => onSelect(item.id)}
+                    aria-label={item.label}
+                    aria-current={isActive ? 'page' : undefined}
+                    sx={{
+                      width: buttonSize,
+                      height: buttonSize,
+                      borderRadius: itemRadius,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: isActive ? '#FFFFFF' : theme.skysense.sidebarIconMuted,
+                      backgroundColor: 'transparent',
+                      transition:
+                        'background-color 180ms ease, color 180ms ease, transform 180ms ease',
+                      '& .skysense-nav-icon': {
+                        fontSize: isMobile ? 20 : 22,
+                        color: isActive ? '#FFFFFF' : theme.skysense.sidebarIconMuted,
                         transition: 'color 180ms ease, transform 180ms ease',
-                        '& .skysense-nav-icon': {
-                          fontSize: isMobile ? 20 : 24,
-                          color: isActive ? '#FFFFFF' : '#8D93A3',
-                          transition: 'color 180ms ease, transform 180ms ease',
-                        },
-                        '&[data-liquid-arrived="false"]': {
-                          color: theme.palette.primary.main,
-                          '& .skysense-nav-icon': {
-                            color: theme.palette.primary.main,
-                          },
-                        },
-                        '&:hover': isActive
-                          ? {}
-                          : {
-                              color: theme.palette.primary.main,
-                              '& .skysense-nav-icon': {
-                                color: theme.palette.primary.main,
-                                transform: 'scale(1.08)',
-                              },
+                      },
+                      '&:hover': isActive
+                        ? {}
+                        : {
+                            backgroundColor: theme.skysense.sidebarHoverBg,
+                            color: '#EEF1FF',
+                            '& .skysense-nav-icon': {
+                              color: '#EEF1FF',
+                              transform: 'scale(1.06)',
                             },
-                      }}
-                    >
-                      <Icon
-                        className="skysense-nav-icon"
-                        {...(item.id === 'dashboard' ? { active: isActive } : {})}
-                      />
-                    </ButtonBase>
-                  </Tooltip>
-                </Box>
-              );
-            })}
-
-            {/* Rendered after <li> items so all pillRefs and parent <ul> are attached before layout effects */}
-            <LiquidNavIndicator
-              activeId={activeId}
-              activeIndex={activeIndex}
-              pillRefs={pillRefs}
-              whiteWidth={whiteWidth}
-              buttonHeight={buttonHeight}
-              rightMargin={rightMargin}
-              color={theme.skysense.navActiveBg}
-            />
-          </Box>
+                          },
+                      '&:active': {
+                        transform: 'scale(0.95)',
+                      },
+                    }}
+                  >
+                    <Icon
+                      className="skysense-nav-icon"
+                      {...(item.id === 'dashboard' ? { active: isActive } : {})}
+                    />
+                  </ButtonBase>
+                </Tooltip>
+              </Box>
+            );
+          })}
         </Box>
       </Box>
     </Box>
