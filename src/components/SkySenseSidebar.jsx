@@ -51,25 +51,39 @@ export const NAV_ITEMS = [
   },
 ];
 
-function getSidebarPalette(isDark) {
+function getSidebarPalette(theme) {
+  const isDark = theme.palette.mode === 'dark';
+
+  if (isDark) {
+    return {
+      bgColor: '#151A2E',
+      border: theme.skysense.surfaceBorder,
+      shadow: '0 16px 38px rgba(0, 0, 0, 0.42)',
+      brandText: theme.palette.text.primary,
+      logoBoxBg: 'rgba(89, 104, 255, 0.14)',
+      logoBoxBorder: '1px solid rgba(110, 123, 255, 0.24)',
+      logoBoxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+      iconMuted: '#8892B3',
+      hoverColor: '#EEF1FF',
+      hoverBg: 'rgba(89, 104, 255, 0.16)',
+      arrivingColor: theme.palette.primary.light,
+      divider: theme.palette.divider,
+    };
+  }
+
   return {
-    bg: isDark
-      ? 'linear-gradient(180deg, #181E34 0%, #12172A 100%)'
-      : 'linear-gradient(180deg, #19213A 0%, #12182C 100%)',
-    border: isDark
-      ? '1px solid rgba(255, 255, 255, 0.08)'
-      : '1px solid rgba(22, 29, 49, 0.14)',
-    shadow: isDark
-      ? '0 16px 38px rgba(0, 0, 0, 0.42)'
-      : '0 16px 36px rgba(22, 29, 49, 0.16)',
-    brandText: isDark ? '#EEF1FF' : '#F4F6FF',
-    iconMuted: isDark ? '#8892B3' : '#94A0C6',
-    hoverBg: isDark
-      ? 'rgba(89, 104, 255, 0.16)'
-      : 'rgba(255, 255, 255, 0.1)',
-    divider: isDark
-      ? 'rgba(255, 255, 255, 0.08)'
-      : 'rgba(255, 255, 255, 0.1)',
+    bgColor: theme.palette.background.paper,
+    border: theme.skysense.surfaceBorder,
+    shadow: theme.skysense.softShadow,
+    brandText: theme.palette.text.primary,
+    logoBoxBg: 'rgba(89, 104, 255, 0.1)',
+    logoBoxBorder: '1px solid rgba(89, 104, 255, 0.18)',
+    logoBoxShadow: 'none',
+    iconMuted: theme.skysense.iconMuted,
+    hoverColor: theme.palette.primary.main,
+    hoverBg: theme.skysense.navHoverBg,
+    arrivingColor: theme.palette.primary.main,
+    divider: theme.palette.divider,
   };
 }
 
@@ -133,9 +147,10 @@ function BrandHeader({ compact = false, palette, tooltipSlotProps, onHomeClick }
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: 'rgba(89, 104, 255, 0.14)',
-              border: '1px solid rgba(110, 123, 255, 0.24)',
-              boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+              backgroundColor: palette.logoBoxBg,
+              border: palette.logoBoxBorder,
+              boxShadow: palette.logoBoxShadow,
+              transition: 'background-color 220ms ease, border-color 220ms ease',
             }}
           >
             <SkySenseLogo size={compact ? 20 : 23} />
@@ -149,6 +164,7 @@ function BrandHeader({ compact = false, palette, tooltipSlotProps, onHomeClick }
               lineHeight: 1.15,
               letterSpacing: '-0.01em',
               color: palette.brandText,
+              transition: 'color 220ms ease',
               userSelect: 'none',
             }}
           >
@@ -164,6 +180,7 @@ function BrandHeader({ compact = false, palette, tooltipSlotProps, onHomeClick }
           height: '1px',
           mt: compact ? 1.5 : 1.75,
           backgroundColor: palette.divider,
+          transition: 'background-color 220ms ease',
         }}
       />
     </Box>
@@ -176,7 +193,7 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const isTablet = useMediaQuery(theme.breakpoints.between('sm', 'md'));
   const pillRefs = useRef({});
-  const palette = getSidebarPalette(isDark);
+  const palette = getSidebarPalette(theme);
   const tooltipSlotProps = getTooltipSlotProps(isDark);
 
   const registerPillRef = (id) => (el) => {
@@ -210,7 +227,7 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'stretch',
-        background: palette.bg,
+        backgroundColor: palette.bgColor,
         border: palette.border,
         boxShadow: palette.shadow,
         borderRadius: { xs: '20px', sm: '24px' },
@@ -218,7 +235,8 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
         overflowY: 'auto',
         overflowX: 'hidden',
         scrollbarWidth: 'none',
-        transition: 'width 200ms ease, background 220ms ease, border-color 220ms ease',
+        transition:
+          'width 200ms ease, background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease',
         '&::-webkit-scrollbar': {
           display: 'none',
         },
@@ -311,20 +329,20 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
                         transition: 'color 180ms ease, transform 180ms ease',
                       },
                       '&[data-liquid-arrived="false"]': {
-                        color: theme.palette.primary.light,
+                        color: palette.arrivingColor,
                         '& .skysense-nav-icon': {
-                          color: theme.palette.primary.light,
+                          color: palette.arrivingColor,
                         },
                       },
                       '&:hover': isActive
                         ? {}
                         : {
-                            color: '#EEF1FF',
+                            color: palette.hoverColor,
                             '&::before': {
                               backgroundColor: palette.hoverBg,
                             },
                             '& .skysense-nav-icon': {
-                              color: '#EEF1FF',
+                              color: palette.hoverColor,
                               transform: 'scale(1.06)',
                             },
                           },
