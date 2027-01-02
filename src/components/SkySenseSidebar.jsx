@@ -49,9 +49,46 @@ export const NAV_ITEMS = [
   },
 ];
 
-function BrandHeader({ compact = false, onHomeClick }) {
-  const theme = useTheme();
+function getSidebarPalette(isDark) {
+  return {
+    bg: isDark
+      ? 'linear-gradient(180deg, #181E34 0%, #12172A 100%)'
+      : 'linear-gradient(180deg, #19213A 0%, #12182C 100%)',
+    border: isDark
+      ? '1px solid rgba(255, 255, 255, 0.08)'
+      : '1px solid rgba(22, 29, 49, 0.14)',
+    shadow: isDark
+      ? '0 16px 38px rgba(0, 0, 0, 0.42)'
+      : '0 16px 36px rgba(22, 29, 49, 0.16)',
+    brandText: isDark ? '#EEF1FF' : '#F4F6FF',
+    iconMuted: isDark ? '#8892B3' : '#94A0C6',
+    hoverBg: isDark
+      ? 'rgba(89, 104, 255, 0.14)'
+      : 'rgba(255, 255, 255, 0.08)',
+    divider: isDark
+      ? 'rgba(255, 255, 255, 0.08)'
+      : 'rgba(255, 255, 255, 0.1)',
+  };
+}
 
+function getTooltipSlotProps(isDark) {
+  if (!isDark) return undefined;
+  return {
+    tooltip: {
+      sx: {
+        backgroundColor: '#212845',
+        border: '1px solid rgba(255, 255, 255, 0.1)',
+      },
+    },
+    arrow: {
+      sx: {
+        color: '#212845',
+      },
+    },
+  };
+}
+
+function BrandHeader({ compact = false, palette, tooltipSlotProps, onHomeClick }) {
   return (
     <Box
       sx={{
@@ -63,7 +100,12 @@ function BrandHeader({ compact = false, onHomeClick }) {
         flexShrink: 0,
       }}
     >
-      <Tooltip title="SkySense Dashboard" placement="right" arrow>
+      <Tooltip
+        title="SkySense Dashboard"
+        placement="right"
+        arrow
+        slotProps={tooltipSlotProps}
+      >
         <ButtonBase
           type="button"
           onClick={onHomeClick}
@@ -104,7 +146,7 @@ function BrandHeader({ compact = false, onHomeClick }) {
               fontWeight: 700,
               lineHeight: 1.15,
               letterSpacing: '-0.01em',
-              color: theme.skysense.sidebarBrandText,
+              color: palette.brandText,
               userSelect: 'none',
             }}
           >
@@ -119,7 +161,7 @@ function BrandHeader({ compact = false, onHomeClick }) {
           width: compact ? 26 : 34,
           height: '1px',
           mt: compact ? 1.5 : 2,
-          backgroundColor: theme.skysense.sidebarDivider,
+          backgroundColor: palette.divider,
         }}
       />
     </Box>
@@ -128,8 +170,11 @@ function BrandHeader({ compact = false, onHomeClick }) {
 
 export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS }) {
   const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const isTablet = useMediaQuery(theme.breakpoints.between('sm', 'md'));
+  const palette = getSidebarPalette(isDark);
+  const tooltipSlotProps = getTooltipSlotProps(isDark);
 
   const sidebarWidth = isMobile ? 64 : isTablet ? 72 : 80;
   const buttonSize = isMobile ? 42 : isTablet ? 44 : 46;
@@ -154,9 +199,9 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        background: theme.skysense.sidebarBg,
-        border: theme.skysense.sidebarBorder,
-        boxShadow: theme.skysense.sidebarShadow,
+        background: palette.bg,
+        border: palette.border,
+        boxShadow: palette.shadow,
         borderRadius: { xs: '20px', sm: '24px' },
         py: { xs: 1.75, sm: 2.25 },
         overflowY: 'auto',
@@ -170,6 +215,8 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
     >
       <BrandHeader
         compact={isMobile}
+        palette={palette}
+        tooltipSlotProps={tooltipSlotProps}
         onHomeClick={() => onSelect(items[0]?.id || 'dashboard')}
       />
 
@@ -238,7 +285,13 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
                   justifyContent: 'center',
                 }}
               >
-                <Tooltip title={item.label} placement="right" arrow enterDelay={120}>
+                <Tooltip
+                  title={item.label}
+                  placement="right"
+                  arrow
+                  enterDelay={120}
+                  slotProps={tooltipSlotProps}
+                >
                   <ButtonBase
                     type="button"
                     disableRipple
@@ -252,19 +305,19 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: isActive ? '#FFFFFF' : theme.skysense.sidebarIconMuted,
+                      color: isActive ? '#FFFFFF' : palette.iconMuted,
                       backgroundColor: 'transparent',
                       transition:
                         'background-color 180ms ease, color 180ms ease, transform 180ms ease',
                       '& .skysense-nav-icon': {
                         fontSize: isMobile ? 20 : 22,
-                        color: isActive ? '#FFFFFF' : theme.skysense.sidebarIconMuted,
+                        color: isActive ? '#FFFFFF' : palette.iconMuted,
                         transition: 'color 180ms ease, transform 180ms ease',
                       },
                       '&:hover': isActive
                         ? {}
                         : {
-                            backgroundColor: theme.skysense.sidebarHoverBg,
+                            backgroundColor: palette.hoverBg,
                             color: '#EEF1FF',
                             '& .skysense-nav-icon': {
                               color: '#EEF1FF',
