@@ -4,6 +4,7 @@ const KAPPA = 0.5522847498;
 const SETTLE_POS_EPS = 0.3;
 const SETTLE_VEL_EPS = 0.7;
 const FIXED_DT = 1 / 240;
+const ANIMATION_TIME_SCALE = 0.7;
 
 // 5 distinct, staggered liquid tendrils that extend first, anchor at the destination, and reel the body in
 export const TENTACLE_CONFIGS = [
@@ -883,7 +884,9 @@ export default function LiquidNavIndicator({
     lastTimeRef.current = performance.now();
 
     const tick = (now) => {
-      const dt = clamp((now - (lastTimeRef.current ?? now)) / 1000, 0.001, 0.032);
+      const dt =
+        clamp((now - (lastTimeRef.current ?? now)) / 1000, 0.001, 0.032) *
+        ANIMATION_TIME_SCALE;
       lastTimeRef.current = now;
 
       const currentState = physicsRef.current;
