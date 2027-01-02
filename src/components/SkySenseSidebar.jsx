@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
   Box,
   ButtonBase,
@@ -6,6 +7,7 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
+import LiquidNavIndicator from './LiquidNavIndicator';
 import {
   AnalyticsNavIcon,
   CalendarNavIcon,
@@ -63,8 +65,8 @@ function getSidebarPalette(isDark) {
     brandText: isDark ? '#EEF1FF' : '#F4F6FF',
     iconMuted: isDark ? '#8892B3' : '#94A0C6',
     hoverBg: isDark
-      ? 'rgba(89, 104, 255, 0.14)'
-      : 'rgba(255, 255, 255, 0.08)',
+      ? 'rgba(89, 104, 255, 0.16)'
+      : 'rgba(255, 255, 255, 0.1)',
     divider: isDark
       ? 'rgba(255, 255, 255, 0.08)'
       : 'rgba(255, 255, 255, 0.1)',
@@ -160,7 +162,7 @@ function BrandHeader({ compact = false, palette, tooltipSlotProps, onHomeClick }
         sx={{
           width: compact ? 26 : 34,
           height: '1px',
-          mt: compact ? 1.5 : 2,
+          mt: compact ? 1.5 : 1.75,
           backgroundColor: palette.divider,
         }}
       />
@@ -173,13 +175,22 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
   const isDark = theme.palette.mode === 'dark';
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const isTablet = useMediaQuery(theme.breakpoints.between('sm', 'md'));
+  const pillRefs = useRef({});
   const palette = getSidebarPalette(isDark);
   const tooltipSlotProps = getTooltipSlotProps(isDark);
 
+  const registerPillRef = (id) => (el) => {
+    if (el) {
+      pillRefs.current[id] = el;
+    } else {
+      delete pillRefs.current[id];
+    }
+  };
+
   const sidebarWidth = isMobile ? 64 : isTablet ? 72 : 80;
-  const buttonSize = isMobile ? 42 : isTablet ? 44 : 46;
-  const itemGap = isMobile ? 8 : isTablet ? 10 : 12;
-  const itemRadius = isMobile ? '12px' : '14px';
+  const buttonHeight = isMobile ? 44 : isTablet ? 48 : 52;
+  const rightMargin = isMobile ? 10 : isTablet ? 12 : 14;
+  const hoverPillSize = isMobile ? 40 : isTablet ? 42 : 44;
   const activeIndex = Math.max(
     0,
     items.findIndex((item) => item.id === activeId)
@@ -198,12 +209,12 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
         ml: { xs: '10px', sm: '16px' },
         display: 'flex',
         flexDirection: 'column',
-        alignItems: 'center',
+        alignItems: 'stretch',
         background: palette.bg,
         border: palette.border,
         boxShadow: palette.shadow,
         borderRadius: { xs: '20px', sm: '24px' },
-        py: { xs: 1.75, sm: 2.25 },
+        pt: { xs: 1.75, sm: 2.25 },
         overflowY: 'auto',
         overflowX: 'hidden',
         scrollbarWidth: 'none',
@@ -224,12 +235,11 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
         component="nav"
         aria-label="Primary navigation"
         sx={{
-          mt: { xs: 1.75, sm: 2.5 },
-          width: '100%',
+          mt: { xs: '20px', sm: 'clamp(22px, 3vh, 30px)' },
+          pb: { xs: '22px', sm: 'clamp(24px, 3.5vh, 36px)' },
           flexGrow: 1,
           display: 'flex',
           flexDirection: 'column',
-          alignItems: 'center',
         }}
       >
         <Box
@@ -239,36 +249,12 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
             width: '100%',
             display: 'flex',
             flexDirection: 'column',
-            alignItems: 'center',
-            gap: `${itemGap}px`,
+            gap: { xs: '8px', sm: '12px', md: '14px' },
             m: 0,
             p: 0,
             listStyle: 'none',
           }}
         >
-          {/* Compact rounded active highlight */}
-          <Box
-            aria-hidden="true"
-            sx={{
-              position: 'absolute',
-              top: 0,
-              left: '50%',
-              width: buttonSize,
-              height: buttonSize,
-              borderRadius: itemRadius,
-              background: theme.skysense.statsShortcutBg,
-              border: '1px solid rgba(255, 255, 255, 0.16)',
-              boxShadow: '0 8px 20px -4px rgba(89, 104, 255, 0.55)',
-              transform: `translate(-50%, ${activeIndex * (buttonSize + itemGap)}px)`,
-              transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
-              pointerEvents: 'none',
-              zIndex: 0,
-              '@media (prefers-reduced-motion: reduce)': {
-                transition: 'none',
-              },
-            }}
-          />
-
           {items.map((item) => {
             const Icon = item.icon;
             const isActive = item.id === activeId;
@@ -277,13 +263,7 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
               <Box
                 component="li"
                 key={item.id}
-                sx={{
-                  position: 'relative',
-                  zIndex: 1,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
+                sx={{ width: '100%', position: 'relative', zIndex: 1 }}
               >
                 <Tooltip
                   title={item.label}
@@ -293,38 +273,62 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
                   slotProps={tooltipSlotProps}
                 >
                   <ButtonBase
+                    ref={registerPillRef(item.id)}
                     type="button"
                     disableRipple
                     onClick={() => onSelect(item.id)}
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}
                     sx={{
-                      width: buttonSize,
-                      height: buttonSize,
-                      borderRadius: itemRadius,
+                      position: 'relative',
+                      zIndex: 1,
+                      width: '100%',
+                      height: buttonHeight,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: isActive ? '#FFFFFF' : palette.iconMuted,
+                      borderRadius: '14px',
                       backgroundColor: 'transparent',
-                      transition:
-                        'background-color 180ms ease, color 180ms ease, transform 180ms ease',
+                      color: isActive ? '#FFFFFF' : palette.iconMuted,
+                      transition: 'color 180ms ease, transform 180ms ease',
+                      '&::before': isActive
+                        ? undefined
+                        : {
+                            content: '""',
+                            position: 'absolute',
+                            width: hoverPillSize,
+                            height: hoverPillSize,
+                            borderRadius: isMobile ? '12px' : '14px',
+                            backgroundColor: 'transparent',
+                            transition: 'background-color 180ms ease',
+                            pointerEvents: 'none',
+                          },
                       '& .skysense-nav-icon': {
+                        position: 'relative',
+                        zIndex: 1,
                         fontSize: isMobile ? 20 : 22,
                         color: isActive ? '#FFFFFF' : palette.iconMuted,
                         transition: 'color 180ms ease, transform 180ms ease',
                       },
+                      '&[data-liquid-arrived="false"]': {
+                        color: theme.palette.primary.light,
+                        '& .skysense-nav-icon': {
+                          color: theme.palette.primary.light,
+                        },
+                      },
                       '&:hover': isActive
                         ? {}
                         : {
-                            backgroundColor: palette.hoverBg,
                             color: '#EEF1FF',
+                            '&::before': {
+                              backgroundColor: palette.hoverBg,
+                            },
                             '& .skysense-nav-icon': {
                               color: '#EEF1FF',
                               transform: 'scale(1.06)',
                             },
                           },
-                      '&:active': {
+                      '&:active .skysense-nav-icon': {
                         transform: 'scale(0.95)',
                       },
                     }}
@@ -338,6 +342,17 @@ export default function SkySenseSidebar({ activeId, onSelect, items = NAV_ITEMS 
               </Box>
             );
           })}
+
+          {/* Original organic tentacle liquid indicator anchored to the sidebar left edge */}
+          <LiquidNavIndicator
+            activeId={activeId}
+            activeIndex={activeIndex}
+            pillRefs={pillRefs}
+            whiteWidth={sidebarWidth}
+            buttonHeight={buttonHeight}
+            rightMargin={rightMargin}
+            color={theme.skysense.navActiveBg}
+          />
         </Box>
       </Box>
     </Box>
