@@ -4,13 +4,18 @@ import {
   Badge,
   Box,
   ButtonBase,
+  Chip,
   CircularProgress,
   ClickAwayListener,
+  Divider,
   IconButton,
   InputBase,
   List,
   ListItemButton,
+  ListItemIcon,
   ListItemText,
+  Menu,
+  MenuItem,
   Paper,
   Stack,
   Tooltip,
@@ -25,6 +30,8 @@ import NotificationsNoneRoundedIcon from '@mui/icons-material/NotificationsNoneR
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 
 export default function TopNavigation({
   locationLabel,
@@ -41,15 +48,20 @@ export default function TopNavigation({
   isRefreshing = false,
   themeMode = 'light',
   onToggleTheme,
+  onNavigate,
 }) {
   const theme = useTheme();
   const isDark = themeMode === 'dark';
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [showAllResults, setShowAllResults] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [profileAnchorEl, setProfileAnchorEl] = useState(null);
+  const [profileInfoExpanded, setProfileInfoExpanded] = useState(false);
   const searchContainerRef = useRef(null);
   const optionRefs = useRef([]);
   const listboxId = useId();
+  const profileMenuId = useId();
+  const profileMenuOpen = Boolean(profileAnchorEl);
 
   const initialLimit = 5;
   const maxExpandedResults = initialLimit + 50;
@@ -134,6 +146,26 @@ export default function TopNavigation({
       e.preventDefault();
       selectResult(visibleResults[highlightedIndex]);
     }
+  };
+
+  const handleOpenProfileMenu = (event) => {
+    setDropdownOpen(false);
+    setHighlightedIndex(-1);
+    setProfileAnchorEl(event.currentTarget);
+  };
+
+  const handleCloseProfileMenu = () => {
+    setProfileAnchorEl(null);
+    setProfileInfoExpanded(false);
+  };
+
+  const handleProfileClick = () => {
+    setProfileInfoExpanded((prev) => !prev);
+  };
+
+  const handleSettingsClick = () => {
+    handleCloseProfileMenu();
+    onNavigate?.('settings');
   };
 
   const showSuggestions =
@@ -493,14 +525,24 @@ export default function TopNavigation({
         <Tooltip title="User profile">
           <IconButton
             aria-label="User profile"
+            aria-haspopup="menu"
+            aria-expanded={profileMenuOpen ? 'true' : undefined}
+            aria-controls={profileMenuOpen ? profileMenuId : undefined}
+            onClick={handleOpenProfileMenu}
             sx={{
               p: 0.35,
               borderRadius: '14px',
-              border: theme.skysense.surfaceBorder,
+              border: profileMenuOpen
+                ? `1px solid ${theme.palette.primary.main}`
+                : theme.skysense.surfaceBorder,
               backgroundColor: 'background.paper',
-              boxShadow: theme.skysense.softShadow,
+              boxShadow: profileMenuOpen
+                ? '0 0 0 3px rgba(89, 104, 255, 0.14)'
+                : theme.skysense.softShadow,
+              transition: 'transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease',
               '&:hover': {
                 borderColor: 'primary.main',
+                transform: 'translateY(-1px)',
               },
             }}
           >
@@ -517,6 +559,161 @@ export default function TopNavigation({
             </Avatar>
           </IconButton>
         </Tooltip>
+
+        <Menu
+          id={profileMenuId}
+          anchorEl={profileAnchorEl}
+          open={profileMenuOpen}
+          onClose={handleCloseProfileMenu}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+          transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+          slotProps={{
+            paper: {
+              sx: {
+                mt: 1,
+                width: 268,
+                maxWidth: 'calc(100vw - 24px)',
+                borderRadius: '18px',
+                border: theme.skysense.surfaceBorder,
+                boxShadow: '0 14px 32px rgba(22, 29, 49, 0.12)',
+                backgroundColor: 'background.paper',
+                overflow: 'hidden',
+              },
+            },
+            list: {
+              'aria-label': 'Account menu',
+              sx: { py: 0.75 },
+            },
+          }}
+        >
+          <Box sx={{ px: 2, py: 1.25 }}>
+            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+              <Typography
+                variant="caption"
+                sx={{
+                  fontSize: '0.73rem',
+                  fontWeight: 600,
+                  color: 'text.secondary',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                Account status
+              </Typography>
+              <Chip
+                label="Guest"
+                size="small"
+                sx={{
+                  height: 22,
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  borderRadius: '8px',
+                  backgroundColor: 'rgba(89, 104, 255, 0.12)',
+                  color: 'primary.main',
+                }}
+              />
+            </Stack>
+            <Stack direction="row" alignItems="flex-start" spacing={0.75} sx={{ mt: 0.9 }}>
+              <InfoOutlinedIcon
+                sx={{ fontSize: 15, color: 'text.secondary', mt: '1px', flexShrink: 0 }}
+              />
+              <Typography
+                variant="caption"
+                sx={{
+                  fontSize: '0.72rem',
+                  lineHeight: 1.35,
+                  color: 'text.secondary',
+                }}
+              >
+                Authentication is not currently available.
+              </Typography>
+            </Stack>
+          </Box>
+
+          <Divider sx={{ my: 0.5 }} />
+
+          <MenuItem
+            onClick={handleProfileClick}
+            sx={{
+              mx: 0.75,
+              px: 1.25,
+              py: 0.9,
+              borderRadius: '12px',
+              transition: 'background-color 160ms ease, transform 160ms ease',
+              '&:hover': {
+                backgroundColor: 'rgba(89, 104, 255, 0.08)',
+              },
+            }}
+          >
+            <ListItemIcon sx={{ minWidth: 32, color: 'primary.main' }}>
+              <PersonOutlineRoundedIcon sx={{ fontSize: 19 }} />
+            </ListItemIcon>
+            <ListItemText
+              primary="Profile"
+              secondary="Guest session"
+              primaryTypographyProps={{
+                fontSize: '0.86rem',
+                fontWeight: 600,
+                color: 'text.primary',
+              }}
+              secondaryTypographyProps={{
+                fontSize: '0.72rem',
+                color: 'text.secondary',
+              }}
+            />
+          </MenuItem>
+
+          {profileInfoExpanded && (
+            <Box
+              sx={{
+                mx: 1.5,
+                mt: 0.4,
+                mb: 0.6,
+                px: 1.25,
+                py: 0.9,
+                borderRadius: '12px',
+                backgroundColor: 'rgba(89, 104, 255, 0.07)',
+              }}
+            >
+              <Typography
+                variant="caption"
+                sx={{
+                  display: 'block',
+                  fontSize: '0.72rem',
+                  lineHeight: 1.4,
+                  color: 'text.secondary',
+                }}
+              >
+                Browsing as Guest. Account sign-in and personal profiles are not enabled yet.
+              </Typography>
+            </Box>
+          )}
+
+          <MenuItem
+            onClick={handleSettingsClick}
+            sx={{
+              mx: 0.75,
+              px: 1.25,
+              py: 0.9,
+              borderRadius: '12px',
+              transition: 'background-color 160ms ease, transform 160ms ease',
+              '&:hover': {
+                backgroundColor: 'rgba(89, 104, 255, 0.08)',
+              },
+            }}
+          >
+            <ListItemIcon sx={{ minWidth: 32, color: 'text.secondary' }}>
+              <SettingsOutlinedIcon sx={{ fontSize: 19 }} />
+            </ListItemIcon>
+            <ListItemText
+              primary="Settings"
+              primaryTypographyProps={{
+                fontSize: '0.86rem',
+                fontWeight: 600,
+                color: 'text.primary',
+              }}
+            />
+          </MenuItem>
+        </Menu>
       </Stack>
     </Box>
   );

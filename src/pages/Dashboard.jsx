@@ -415,6 +415,7 @@ export default function Dashboard({ onNavigate, themeMode, onToggleTheme }) {
         isRefreshing={isRefreshing}
         themeMode={themeMode}
         onToggleTheme={onToggleTheme}
+        onNavigate={onNavigate}
       />
 
       {geoNotice && !isCustomLocation && (
